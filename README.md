@@ -16,7 +16,7 @@
 7. [Backend API](#7-backend-api)
 8. [Frontend Dashboard](#8-frontend-dashboard)
 9. [SWM Rules 2026 Compliance](#9-swm-rules-2026-compliance)
-10. [How to Run](#10-how-to-run)
+10. [How to Run](#10-how-to-run) · full guide and demo script in **[DEMO.md](DEMO.md)**
 11. [Project Structure](#11-project-structure)
 12. [Key Numbers at a Glance](#12-key-numbers-at-a-glance)
 
@@ -465,6 +465,23 @@ Reject     ( 6% of waste) → Mon / Thu (2×/week), skip if tonnage < 20kg
 | GET | `/api/field-reports` | All field captures |
 | DELETE | `/api/field-reports` | Clear field reports (reset session) |
 | GET | `/api/summary` | All dashboard KPIs in one call |
+| GET | `/api/health` | Liveness + data-file / model readiness |
+| GET | `/api/priority` | **Action Priority Index**: ranked dispatch queue, SLA tiers, reasons |
+| GET | `/api/scenario/optimize?budget_inr=` | **Budget optimiser**: exact knapsack over interventions + budget→impact curve |
+| GET | `/api/hotspots/emerging` | **Emerging hotspots**: high-risk cells with no dump yet, explained |
+| GET | `/api/briefing` | **Daily ops brief**, generated from all models |
+
+All errors return `{"error": "...", "detail": ...}` with a proper status code (404 unknown ID,
+409 invalid cleanup transition, 422 bad input).
+
+### Decision Intelligence Layer (`backend/insights.py`)
+
+| Feature | Method |
+|---------|--------|
+| Action Priority Index (0–100) | Weighted fusion: risk 30%, water threat 20%, recurrence 15%, size 15%, age 10%, citizen reports 10% (3 reports = verified). P1 ≥70 → 24 h SLA, P2 ≥45 → 72 h, P3 → 7 days |
+| Budget optimiser | Multiple-choice knapsack DP (₹5,000 resolution): ≤1 intervention per site, maximise Σ incidents-prevented × site-risk. Verified against brute force in tests |
+| Emerging hotspots | Risk-grid cells ≥0.7 with no active dump within 200 m; drivers = features whose z-score points toward risk (road access, collection distance, dump history, darkness) |
+| Daily brief | Template over priority queue, hotspots, forecast surges, anomalies, worst ward |
 
 ### Ward Accountability Score (WAScore)
 
@@ -504,7 +521,12 @@ WAScore = 2.5×active_dumps
 | **Overview** | MapView (Leaflet), KPI strip, Dump list, Ward leaderboard |
 | **Routes** | RouteOptimizer — 5-zone breakdown, fleet summary, savings |
 | **Cleanup** | CleanupTracker — mission list, before/after photo status, GPS verification |
-| **ML & Community** | MLInfo, CommunityUpload, RetrainStatus, ChatBox (NL query) |
+| **Command** *(new)* | Daily Ops Brief, Action Priority Queue, Deterrence Budget Planner, Emerging Hotspots |
+| **ML Intel** | WasteClassifier, MLInfo, RetrainStatus |
+| **AI Chat** | Multi-turn NL query (Claude Haiku, mock fallback) |
+| **Alerts** | Isolation Forest surge alerts |
+
+Also: **`/report`**, a printable SWM Rules 2026 ward compliance report, and a header pill showing whether the API is live.
 
 ### Map Layers
 
@@ -514,6 +536,7 @@ WAScore = 2.5×active_dumps
 - **Cleaned sites**: Green markers with before/after GPS proof
 - **Recyclers**: Blue markers with popup (name, type, accepted streams)
 - **Water bodies**: Blue polygons with contamination index overlay
+- **Predicted hotspots** *(new, toggle)*: Pulsing purple pins where the next dump is likely, with driver explanations
 
 ### Mobile / QR Page (`/qr`)
 
@@ -542,19 +565,22 @@ India's Solid Waste Management Rules 2026 (effective 1 April 2026) mandate:
 
 ## 10. How to Run
 
-### Prerequisites
+> Full step-by-step guide, test instructions and a 10-minute demo script: **[DEMO.md](DEMO.md)**.
+
+### Quick start
 
 ```bash
-pip install fastapi uvicorn pydantic scikit-learn xgboost numpy
-# Optional (for full ML):
-pip install torch torchvision ultralytics prophet rasterio geopandas
+scripts/setup.sh      # .venv (Python 3.12 preferred) + npm install
+scripts/start.sh      # backend :8000 + dashboard :3000
+scripts/test_all.sh   # 118 backend + 24 frontend tests, typecheck, lint, build
 ```
 
 ### 1. Backend
 
 ```bash
-# From project root
-uvicorn backend.app:app --reload --port 8000
+# From project root (Python 3.12 recommended; see DEMO.md for the macOS scipy note)
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-core.txt
+.venv/bin/uvicorn backend.app:app --reload --port 8000
 # Swagger UI: http://localhost:8000/docs
 ```
 
@@ -564,10 +590,14 @@ uvicorn backend.app:app --reload --port 8000
 cd frontend
 npm install
 npm run dev
-# Dashboard: http://localhost:3000
+# Dashboard: http://localhost:3000   ·   Report: http://localhost:3000/report
 ```
 
 ### 3. Run ML Pipeline (offline — generates data files)
+
+`./run_demo.sh` runs all of these in demo mode and **restores `data/` afterwards**. Running the
+commands below by hand overwrites the committed outputs (e.g. `dump_detector.py --demo` replaces the
+48 real Sentinel-2 detections with synthetic ones). Use `git checkout -- data/` to undo.
 
 ```bash
 python ml/dump_detector.py --demo

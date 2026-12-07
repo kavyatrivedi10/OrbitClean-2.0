@@ -47,6 +47,10 @@ from ml.cleanup_tracker import (
     generate_missions, upload_before_photo, upload_after_photo,
     get_all_missions, get_cleaned_sites, get_active_community_photos,
 )
+from backend.insights import (
+    flatten_dumps, compute_priority_queue, optimize_budget,
+    find_emerging_hotspots, build_briefing, PRIORITY_WEIGHTS,
+)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data')
 
@@ -81,6 +85,28 @@ if HAS_FASTAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    from fastapi.exceptions import RequestValidationError
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(request, exc):
+        return JSONResponse(status_code=exc.status_code,
+                            content={"error": "http_error", "detail": exc.detail})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request, exc):
+        return JSONResponse(status_code=422,
+                            content={"error": "validation_error", "detail": exc.errors()})
+
+    def _active_dumps_flat() -> list:
+        gj = load_json("thanisandra_dumps.geojson") or {"features": []}
+        return flatten_dumps(f for f in gj["features"]
+                             if f["properties"].get("status") == "Active")
+
+    def _community_counts(dumps_flat: list) -> dict:
+        return {v["dump_id"]: v["community_reports"]
+                for v in get_verification_status(dumps_flat)}
 
     # Serve frontend
     frontend_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'frontend')
@@ -423,6 +449,13 @@ if HAS_FASTAPI:
     async def get_cleanup_missions():
         return get_all_missions()
 
+    def _mission_result(result: dict) -> dict:
+        """Map tracker error dicts to proper HTTP status codes."""
+        if "error" in result:
+            code = 404 if "not found" in result["error"] else 409
+            raise HTTPException(code, result["error"])
+        return result
+
     @app.post("/api/cleanup/{mission_id}/before", tags=["Cleanup Tracker"],
               summary="Driver uploads BEFORE photo with GPS verification")
     async def cleanup_before(
@@ -433,7 +466,7 @@ if HAS_FASTAPI:
         file: UploadFile = File(None),
     ):
         image_bytes = await file.read() if file else None
-        return upload_before_photo(mission_id, lat, lon, driver_id, image_bytes)
+        return _mission_result(upload_before_photo(mission_id, lat, lon, driver_id, image_bytes))
 
     @app.post("/api/cleanup/{mission_id}/after", tags=["Cleanup Tracker"],
               summary="Driver uploads AFTER photo — completes cleanup verification")
@@ -444,7 +477,7 @@ if HAS_FASTAPI:
         file: UploadFile = File(None),
     ):
         image_bytes = await file.read() if file else None
-        return upload_after_photo(mission_id, lat, lon, image_bytes)
+        return _mission_result(upload_after_photo(mission_id, lat, lon, image_bytes))
 
     @app.get("/api/cleanup/cleaned", tags=["Cleanup Tracker"],
              summary="Get cleaned sites for dynamic risk reduction on map")
@@ -553,6 +586,73 @@ if HAS_FASTAPI:
         _save_field_reports([])
         return {"status": "cleared"}
 
+    # ── Decision intelligence (novel) ────────────────────────────────────────
+
+    REQUIRED_DATA = [
+        "thanisandra_dumps.geojson", "detected_dumps.geojson", "risk_grid_predicted.geojson",
+        "route_solution.json", "waste_forecast.json", "anomaly_alerts.json",
+        "recyclers.geojson", "water_bodies.geojson",
+    ]
+
+    @app.get("/api/health", tags=["Dashboard"], summary="Liveness + data/model readiness")
+    async def health():
+        files = {f: os.path.exists(os.path.join(DATA_DIR, f)) for f in REQUIRED_DATA}
+        try:
+            import xgboost  # noqa: F401
+            has_xgb = True
+        except Exception:
+            has_xgb = False
+        return {
+            "status": "ok" if all(files.values()) else "degraded",
+            "version": app.version,
+            "data_files": files,
+            "models": {"xgboost": has_xgb,
+                       "claude_nl_query": bool(os.environ.get("ANTHROPIC_API_KEY"))},
+            "time": datetime.now().isoformat(),
+        }
+
+    @app.get("/api/priority", tags=["Decision Intelligence"],
+             summary="Action Priority Index — ranked dispatch queue with SLA tiers")
+    async def get_priority():
+        dumps = _active_dumps_flat()
+        queue = compute_priority_queue(dumps, _community_counts(dumps))
+        return {"queue": queue, "count": len(queue),
+                "weights": PRIORITY_WEIGHTS}
+
+    @app.get("/api/scenario/optimize", tags=["Decision Intelligence"],
+             summary="Optimal deterrence spend for a budget (exact knapsack)")
+    async def scenario_optimize(
+        budget_inr: float = Query(150_000, ge=0, le=10_000_000, description="Budget in ₹"),
+    ):
+        return optimize_budget(_active_dumps_flat(), budget_inr)
+
+    @app.get("/api/hotspots/emerging", tags=["Decision Intelligence"],
+             summary="Predicted next dump sites — high-risk cells with no dump yet, explained")
+    async def emerging_hotspots(
+        min_risk: float = Query(0.7, ge=0, le=1),
+        min_distance_m: float = Query(200, ge=0, le=5000),
+        top: int = Query(10, ge=1, le=100),
+    ):
+        grid = load_json("risk_grid_predicted.geojson") or {"features": []}
+        hotspots = find_emerging_hotspots(grid["features"], _active_dumps_flat(),
+                                          min_risk, min_distance_m, top)
+        return {"hotspots": hotspots, "count": len(hotspots)}
+
+    @app.get("/api/briefing", tags=["Decision Intelligence"],
+             summary="Auto-generated daily operations brief")
+    async def daily_briefing():
+        dumps = _active_dumps_flat()
+        grid = load_json("risk_grid_predicted.geojson") or {"features": []}
+        anomalies = load_json("anomaly_alerts.json") or {"alerts": []}
+        worst = get_leaderboard().get("worst") or [None]
+        return build_briefing(
+            compute_priority_queue(dumps, _community_counts(dumps)),
+            find_emerging_hotspots(grid["features"], dumps),
+            load_json("waste_forecast.json") or [],
+            anomalies.get("alerts", []),
+            worst[0],
+        )
+
     # ── Summary dashboard data ────────────────────────────────────────────────
 
     @app.get("/api/summary", tags=["Dashboard"],
@@ -560,7 +660,7 @@ if HAS_FASTAPI:
     async def get_summary():
         dumps_gj = load_json("thanisandra_dumps.geojson") or {"features": []}
         active   = [f for f in dumps_gj['features'] if f['properties'].get('status') == 'Active']
-        total_co2 = sum(f['properties'].get('co2_eq_tonnes', 0) for f in active)
+        total_co2 = sum(f['properties'].get('carbon_co2_eq_tonnes', f['properties'].get('co2_eq_tonnes', 0)) for f in active)
         total_cc  = sum(f['properties'].get('carbon_credit_inr', 0) for f in active)
 
         ward_lb      = get_leaderboard()
@@ -573,7 +673,9 @@ if HAS_FASTAPI:
                 'active_dumps': len(active),
                 'total_co2_eq_tonnes': round(total_co2, 2),
                 'total_carbon_credits_inr': round(total_cc),
-                'high_risk_zones': 3,
+                'high_risk_zones': sum(
+                    1 for c in (load_json("risk_grid_predicted.geojson") or {"features": []})["features"]
+                    if c["properties"].get("risk_score", 0) >= 0.7),
                 'kabadiwala_alerts_active': 3,
                 'wards_monitored': len(ward_lb['all']),
                 'field_captures_today': len(field_reports),

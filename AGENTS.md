@@ -77,18 +77,12 @@ This file governs how AI coding agents (Claude Code, Codex, Cursor, etc.) should
 
 ## Testing Approach
 
-- There is no automated test suite. Validate changes by running:
+- Run the automated suite before reporting a change as complete:
   ```bash
-  # Backend — check all endpoints respond
-  uvicorn backend.app:app --port 8000 --reload
-  curl http://localhost:8000/api/summary
-  curl http://localhost:8000/api/dumps/active
-  curl http://localhost:8000/api/routes/static
-
-  # Frontend — check dashboard loads and map renders
-  cd frontend && npm run dev
-  # Open http://localhost:3000 and verify each tab renders without console errors
+  scripts/test_all.sh      # backend pytest + frontend tsc, eslint, vitest, build
+  scripts/smoke_test.sh    # with the stack running (scripts/start.sh)
   ```
+- Backend tests live in `tests/` and run against a temporary copy of `data/`.
 - For ML scripts, run with `--demo` flag and check that output GeoJSON is valid.
 - TypeScript errors: run `cd frontend && npx tsc --noEmit` before reporting a frontend change as complete.
 

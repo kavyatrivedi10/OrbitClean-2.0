@@ -17,17 +17,6 @@ export default function CommunityUpload({ apiBase = "http://localhost:8000" }: {
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && fileRef.current) {
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      fileRef.current.files = dt.files;
-      handleUploadFile(file);
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleUpload() {
     const file = fileRef.current?.files?.[0];
@@ -82,6 +71,18 @@ export default function CommunityUpload({ apiBase = "http://localhost:8000" }: {
 
     setTimeout(() => { setUploading(false); setUploadProgress(0); }, 400);
   }
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && fileRef.current) {
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fileRef.current.files = dt.files;
+      handleUploadFile(file);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="card">

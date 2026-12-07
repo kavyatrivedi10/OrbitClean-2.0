@@ -138,8 +138,13 @@ export TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
 | POST | `/api/query` | Natural language query (Claude API) |
 | POST | `/api/field-report` | Mobile field capture submission |
 | GET | `/api/summary` | All dashboard KPIs in one call |
+| GET | `/api/health` | Liveness + data/model readiness |
+| GET | `/api/priority` | Action Priority Index queue (backend/insights.py) |
+| GET | `/api/scenario/optimize` | Budget → optimal interventions (knapsack DP) |
+| GET | `/api/hotspots/emerging` | Predicted next dump sites, explained |
+| GET | `/api/briefing` | Daily ops brief |
 
-Full list: 34 endpoints. See `backend/app.py` or `/docs` when running.
+Full list: 39 endpoints. Errors use `{"error", "detail"}`. See `backend/app.py` or `/docs` when running.
 
 ---
 
@@ -179,7 +184,8 @@ Full list: 34 endpoints. See `backend/app.py` or `/docs` when running.
 ```
 frontend/src/
 ├── app/
-│   ├── page.tsx          # Main dashboard — tabs: Overview / Routes / Cleanup / ML Intel / AI Chat
+│   ├── page.tsx          # Main dashboard — tabs: Overview / Command / Routes / Cleanup / ML Intel / AI Chat / Alerts
+│   ├── report/page.tsx   # Printable SWM compliance report
 │   ├── qr/page.tsx       # Mobile QR field capture page
 │   ├── mobile/           # Mobile-optimised capture flow
 │   └── api/              # Next.js route handlers (if any)
@@ -198,9 +204,15 @@ frontend/src/
 │   ├── DumpList.tsx
 │   ├── ROIList.tsx
 │   ├── WasteClassifier.tsx
-│   └── Header.tsx
+│   ├── Header.tsx
+│   ├── BriefingCard.tsx / PriorityQueue.tsx / BudgetPlanner.tsx / HotspotList.tsx  # Command tab
+│   ├── BackendStatus.tsx  # API live/offline pill
+│   └── OfflineNotice.tsx
 ├── types/index.ts         # 31 TypeScript interfaces
-└── lib/data.ts            # Hardcoded seed data (6 dumps, 5 wards, routes)
+├── lib/data.ts            # Hardcoded seed data (6 dumps, 5 wards, routes)
+├── lib/api.ts             # API_BASE, apiGet, useApi (loading/error state)
+├── lib/format.ts          # ₹ formatting, tier/factor styles
+└── lib/useTheme.ts        # hydration-safe dark mode
 ```
 
 ---
@@ -260,8 +272,20 @@ Both ground-truth sites matched within 10m pixel tolerance. Detection accuracy: 
 
 ---
 
+## Testing
+
+```bash
+scripts/test_all.sh        # pytest (118) + tsc + eslint + vitest (24) + next build
+scripts/smoke_test.sh      # read-only HTTP checks against the running stack
+```
+
+API tests use a temp copy of `data/` (see `tests/conftest.py`). When adding a module-level
+data path in `ml/` or `backend/`, monkeypatch it there too.
+
 ## Important Notes for Agents
 
+- Use Python 3.12 for `.venv`: on recent macOS, scipy wheels for 3.10 fail to load.
+- `run_demo.sh` snapshots and restores `data/`. Running `ml/*.py --demo` by hand overwrites committed outputs.
 - The backend has 3-layer fallback in `ml/route_optimizer.py` — it never throws 500 in demo mode.
 - `backend/nl_query.py` has a mock fallback when `ANTHROPIC_API_KEY` is not set.
 - `frontend/src/lib/data.ts` contains hardcoded seed data used when the backend is unreachable.

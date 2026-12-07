@@ -1,6 +1,6 @@
 import unittest
 
-from ward_scorer import WARD_DATA, compute_wascore, get_grade, get_leaderboard
+from backend.ward_scorer import WARD_DATA, compute_wascore, get_grade, get_leaderboard
 
 
 class ComputeWascoreTests(unittest.TestCase):

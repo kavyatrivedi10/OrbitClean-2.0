@@ -36,8 +36,6 @@ export default function CleanupTracker({ apiBase = "http://localhost:8000", onMi
   const fileRef = useRef<HTMLInputElement>(null);
   const [activeUpload, setActiveUpload] = useState<{ missionId: string; phase: "before" | "after" } | null>(null);
 
-  useEffect(() => { fetchMissions(); }, []);
-
   async function fetchMissions() {
     try {
       const res = await fetch(`${apiBase}/api/cleanup/missions`);
@@ -53,6 +51,13 @@ export default function CleanupTracker({ apiBase = "http://localhost:8000", onMi
       onMissionsUpdate?.(MOCK_MISSIONS);
     }
   }
+
+  useEffect(() => {
+    // Initial load; state is set asynchronously after the fetch resolves.
+     
+    fetchMissions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleGenerate() {
     setGenerating(true);

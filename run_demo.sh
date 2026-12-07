@@ -1,58 +1,59 @@
 #!/bin/bash
 # OrbitClean 2.0 — Quick Demo Runner
-# Run all ML components with demo data, then start the backend
+# Runs every ML component in --demo mode to show the pipeline working.
+#
+# The demo scripts write synthetic output into data/, which would overwrite the
+# committed real Sentinel-2 detections. This script snapshots data/ first and
+# restores it afterwards, so running the demo is always safe.
 
 set -e
 cd "$(dirname "$0")"
 
+PY="${PYTHON:-}"
+if [ -z "$PY" ]; then
+  if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=python3; fi
+fi
+
+SNAP="data/.demo_snapshot"
+rm -rf "$SNAP"; mkdir -p "$SNAP"
+cp data/*.json data/*.geojson "$SNAP"/
+restore() {
+  cp "$SNAP"/* data/
+  rm -rf "$SNAP"
+  echo ""
+  echo "   ✔ data/ restored to its committed state."
+}
+trap restore EXIT
+
 echo "============================================"
 echo "   OrbitClean 2.0 — Team Resonance"
 echo "   AWI SpaceTech Hackathon 2026"
+echo "   Python: $PY"
 echo "============================================"
-echo ""
 
-echo "[1/6] Running Satellite Dump Detector (demo mode)..."
-python ml/dump_detector.py --demo
+run() {
+  echo ""
+  echo "[$1] $2"
+  shift 2
+  "$PY" "$@"
+}
 
-echo ""
-echo "[2/6] Running XGBoost Risk Predictor..."
-python ml/risk_predictor.py --demo
-
-echo ""
-echo "[3/6] Running Carbon Credit Estimator..."
-python ml/carbon_estimator.py --demo
-
-echo ""
-echo "[4/6] Running Water Risk Analyser..."
-python ml/water_risk.py --demo
-
-echo ""
-echo "[5/6] Running Anomaly Detector (Isolation Forest)..."
-python ml/anomaly_detector.py --demo
-
-echo ""
-echo "[6/6] Running Waste Forecaster (7-day)..."
-python ml/waste_forecaster.py --demo
-
-echo ""
-echo "[7/7] Running Deterrence ROI Calculator..."
-python ml/deterrence_roi.py --demo
-
-echo ""
-echo "[8/8] Running Drone Mission Planner..."
-python ml/drone_planner.py --demo
-
-echo ""
-echo "[9/9] Running Ward Accountability Scorer..."
-python backend/ward_scorer.py
+run 1/9 "Satellite Dump Detector (demo mode)"   ml/dump_detector.py --demo
+run 2/9 "XGBoost Risk Predictor"                 ml/risk_predictor.py --demo
+run 3/9 "Carbon Credit Estimator"                ml/carbon_estimator.py --demo
+run 4/9 "Water Risk Analyser"                    ml/water_risk.py --demo
+run 5/9 "Anomaly Detector (Isolation Forest)"    ml/anomaly_detector.py --demo
+run 6/9 "Waste Forecaster (7-day)"               ml/waste_forecaster.py --demo
+run 7/9 "Deterrence ROI Calculator"              ml/deterrence_roi.py --demo
+run 8/9 "Route Optimizer (5 zones)"              ml/route_optimizer.py
+run 9/9 "Ward Accountability Scorer"             backend/ward_scorer.py
 
 echo ""
 echo "============================================"
 echo "   All demos complete."
 echo ""
-echo "   To start the API server:"
-echo "   uvicorn backend.app:app --reload --port 8000"
-echo ""
-echo "   Then open: frontend/index.html"
-echo "   API docs:  http://localhost:8000/docs"
+echo "   Start the API:      $PY -m uvicorn backend.app:app --reload --port 8000"
+echo "   Start the frontend: cd frontend && npm run dev"
+echo "   Dashboard:          http://localhost:3000"
+echo "   API docs:           http://localhost:8000/docs"
 echo "============================================"

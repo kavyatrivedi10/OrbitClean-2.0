@@ -44,6 +44,8 @@ export default function MobilePage() {
   // - LAN IP over http → point directly at port 8000
   // - localhost → keep localhost:8000
   useEffect(() => {
+    // Reads window.location, which only exists on the client — must run in an effect.
+    /* eslint-disable react-hooks/set-state-in-effect */
     const { hostname, protocol, origin } = window.location;
     if (protocol === "https:") {
       // Served over HTTPS (ngrok) — proxy through Next.js /api/proxy/... → backend
@@ -51,12 +53,14 @@ export default function MobilePage() {
     } else if (hostname !== "localhost" && hostname !== "127.0.0.1") {
       setApiBase(`http://${hostname}:8000`);
     }
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
   const [apiStatus, setApiStatus] = useState<"unknown" | "live" | "offline">("unknown");
   const [phase, setPhase] = useState<"camera" | "result">("camera");
 
   // ── GPS ────────────────────────────────────────────────────────────────
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!navigator.geolocation) { setGpsError(true); return; }
     const id = navigator.geolocation.watchPosition(
       (pos) => setGps({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
@@ -69,6 +73,7 @@ export default function MobilePage() {
   // ── API health check — re-runs whenever apiBase changes ───────────────
   useEffect(() => {
     if (!apiBase) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setApiStatus("unknown");
     const check = async () => {
       try {

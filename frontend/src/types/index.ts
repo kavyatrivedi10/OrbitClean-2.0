@@ -212,3 +212,104 @@ export interface FieldReport {
   carbon_co2_eq_tonnes?: number;
   carbon_credit_inr?: number;
 }
+
+// ── Decision intelligence (backend/insights.py) ──────────────────────────
+
+export type PriorityTier = "P1" | "P2" | "P3";
+
+export interface PriorityItem {
+  rank: number;
+  dump_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  swm_stream: string;
+  priority_score: number;
+  tier: PriorityTier;
+  sla_hours: number;
+  action: string;
+  recommended_intervention: string | null;
+  age_days: number;
+  community_reports: number;
+  factors: Record<string, number>;
+  contributions: Record<string, number>;
+  reasons: string[];
+}
+
+export interface ScenarioPlanItem {
+  dump_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  risk_score: number;
+  intervention_id: string;
+  intervention_name: string;
+  cost_inr: number;
+  dump_reduction_pct: number;
+  incidents_prevented_per_year: number;
+  annual_savings_inr: number;
+  co2_avoided_tonnes_per_year: number;
+}
+
+export interface ScenarioResult {
+  budget_inr: number;
+  spent_inr: number;
+  unspent_inr: number;
+  sites_covered: number;
+  sites_total: number;
+  risk_reduction_pct: number;
+  incidents_prevented_per_year: number;
+  annual_savings_inr: number;
+  payback_months: number | null;
+  co2_avoided_tonnes_per_year: number;
+  plan: ScenarioPlanItem[];
+  curve: { budget_inr: number; risk_reduction_pct: number }[];
+  method: string;
+}
+
+export interface HotspotDriver {
+  feature: string;
+  value: number;
+  z: number;
+  explanation: string;
+}
+
+export interface Hotspot {
+  cell_id: string;
+  lat: number;
+  lon: number;
+  risk_score: number;
+  land_use: string | null;
+  nearest_active_dump_m: number | null;
+  drivers: HotspotDriver[];
+  recommended_action: string;
+}
+
+export interface BriefingItem {
+  kind: "dispatch" | "prevent" | "forecast" | "anomaly" | "accountability";
+  title: string;
+  detail: string;
+}
+
+export interface Briefing {
+  date: string;
+  headline: string;
+  p1_count: number;
+  items: BriefingItem[];
+}
+
+export interface HealthStatus {
+  status: "ok" | "degraded";
+  version: string;
+  data_files: Record<string, boolean>;
+  models: Record<string, boolean>;
+  time: string;
+}
+
+export interface MapFocus {
+  lat: number;
+  lon: number;
+  zoom?: number;
+  /** bump to re-trigger a fly-to on the same point */
+  seq: number;
+}

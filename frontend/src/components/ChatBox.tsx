@@ -50,7 +50,7 @@ export default function TruckSimulation({onStats}:{onStats?:(s:TruckStats)=>void
       delete(L.Icon.Default.prototype as any)._getIconUrl;
       const map=L.map(cRef.current!,{center:[13.0575,77.6285],zoom:16,zoomControl:false});
       L.control.zoom({position:"bottomright"}).addTo(map);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{maxZoom:19}).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"}).addTo(map);
       mapR.current=map;
       STOPS.forEach(s=>{
         if(s.type==="dump")L.circleMarker([s.lat,s.lon],{radius:9,fillColor:s.risk!>=0.85?"#ef4444":"#f97316",color:"#fff",weight:2,fillOpacity:0.85}).bindTooltip(`<b style="color:#ef4444">${s.name}</b><br><small>${s.waste_kg}kg</small>`,{direction:"top"}).addTo(map);

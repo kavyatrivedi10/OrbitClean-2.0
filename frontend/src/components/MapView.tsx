@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { DumpSite, Recycler, RiskCell, FieldReport, CollectionZone, CleanedSite, CommunityPhoto } from "@/types";
+import type { DumpSite, Recycler, RiskCell, FieldReport, CollectionZone, CleanedSite, CommunityPhoto, Hotspot, MapFocus } from "@/types";
 
 interface Props {
   dumps: DumpSite[];
@@ -16,6 +16,9 @@ interface Props {
   showRoutes?: boolean;
   cleanedSites?: CleanedSite[];
   communityPhotos?: CommunityPhoto[];
+  hotspots?: Hotspot[];
+  showHotspots?: boolean;
+  focus?: MapFocus | null;
 }
 
 const RISK_COLOR = (score: number) =>
@@ -38,7 +41,7 @@ export default function MapView(props: Props) {
   const LRef = useRef<any>(null);
   const layers = useRef<Record<string, LeafletLayer | null>>({
     heatmap: null, dumps: null, routes: null,
-    field: null, community: null, cleaned: null,
+    field: null, community: null, cleaned: null, hotspots: null,
   });
   const [mounted, setMounted] = useState(false);
   const [ready, setReady] = useState(false);
@@ -58,8 +61,8 @@ export default function MapView(props: Props) {
       });
       const map = L.map(containerRef.current!, { center: [13.059, 77.630], zoom: 14, zoomControl: false });
       L.control.zoom({ position: "bottomright" }).addTo(map);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://osm.org/">OSM</a>',
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
       }).addTo(map);
       mapRef.current = map;
@@ -131,7 +134,7 @@ export default function MapView(props: Props) {
     }
     g.addTo(map);
     layers.current.dumps = g;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+   
   }, [ready, props.dumps, props.cleanedSites]);
 
   // ── Zone coverage — only when showRoutes or zones changes ──
@@ -179,7 +182,7 @@ export default function MapView(props: Props) {
     });
     g.addTo(map);
     layers.current.routes = g;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+   
   }, [ready, props.showRoutes, props.zones]);
 
   // ── Field reports — only when fieldReports changes ──
@@ -197,7 +200,7 @@ export default function MapView(props: Props) {
     });
     g.addTo(map);
     layers.current.field = g;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+   
   }, [ready, props.fieldReports]);
 
   // ── Community photos — only when communityPhotos changes ──
@@ -214,8 +217,40 @@ export default function MapView(props: Props) {
     });
     g.addTo(map);
     layers.current.community = g;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+   
   }, [ready, props.communityPhotos]);
+
+  // ── Emerging hotspots (predicted next dumps) ──
+  useEffect(() => {
+    if (!ready || !mapRef.current || !LRef.current) return;
+    const L = LRef.current; const map = mapRef.current;
+    layers.current.hotspots?.removeFrom(map);
+    layers.current.hotspots = null;
+    if (!props.showHotspots || !props.hotspots?.length) return;
+    const g = L.layerGroup();
+    props.hotspots.forEach((h) => {
+      const why = h.drivers.map((d) => `<li>${d.explanation}</li>`).join("");
+      L.marker([h.lat, h.lon], {
+        icon: L.divIcon({ className: "", html: `<div class="hotspot-pin"><span></span></div>`, iconSize: [0, 0] }),
+      }).bindTooltip(
+        `<div style="font-size:11px;min-width:170px">
+          <div style="font-weight:700;color:#7c3aed">Emerging hotspot · ${h.cell_id}</div>
+          <div style="font-size:10px;color:#64748b;margin:2px 0 4px">Predicted risk ${Math.round(h.risk_score * 100)}% · no dump yet</div>
+          <ul style="margin:0;padding-left:14px;font-size:10px">${why}</ul>
+        </div>`,
+        { direction: "top", offset: [0, -10] }
+      ).addTo(g);
+    });
+    g.addTo(map);
+    layers.current.hotspots = g;
+   
+  }, [ready, props.showHotspots, props.hotspots]);
+
+  // ── Fly to an arbitrary focus point (priority queue, planner, hotspots) ──
+  useEffect(() => {
+    if (!ready || !mapRef.current || !props.focus) return;
+    mapRef.current.flyTo([props.focus.lat, props.focus.lon], props.focus.zoom ?? 17, { duration: 0.8 });
+  }, [ready, props.focus]);
 
   // ── Fly to selected dump ──
   useEffect(() => {

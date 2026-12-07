@@ -64,3 +64,10 @@ credentials.json
 data/thanisandra_s2_6band.tif
 Thanisandra/Satellite Data/BBMP_BOUNDARY_SD.tif
 Thanisandra/Satellite Data/Thanisandra_SD.tif
+
+# Runtime uploads written by the API (demo sessions)
+data/community_uploads/
+data/cleanup_photos/
+data/community_photos.json
+data/.demo_snapshot/
+.pytest_cache/

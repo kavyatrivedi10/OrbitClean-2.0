@@ -35,23 +35,16 @@ export function useCleanupData() {
   const [cleanedSites, setCleanedSites] = useState<CleanedSite[]>(MOCK_CLEANED);
   const [communityPhotos, setCommunityPhotos] = useState<CommunityPhoto[]>(MOCK_PHOTOS);
 
-  const refresh = useCallback(async () => {
-    try {
-      const [cleanedRes, photosRes] = await Promise.all([
-        fetch(`${API_BASE}/api/cleanup/cleaned`),
-        fetch(`${API_BASE}/api/community/active-photos`),
-      ]);
-      if (cleanedRes.ok) {
-        const data = await cleanedRes.json();
-        setCleanedSites(data.cleaned_sites || []);
-      }
-      if (photosRes.ok) {
-        const data = await photosRes.json();
-        setCommunityPhotos(data.photos || []);
-      }
-    } catch {
-      // Keep mock data for offline
-    }
+  const refresh = useCallback(() => {
+    const get = (path: string) =>
+      fetch(`${API_BASE}${path}`, { signal: AbortSignal.timeout(5000) })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null); // offline → keep mock data
+    return Promise.all([get("/api/cleanup/cleaned"), get("/api/community/active-photos")])
+      .then(([cleaned, photos]) => {
+        if (cleaned) setCleanedSites(cleaned.cleaned_sites || []);
+        if (photos) setCommunityPhotos(photos.photos || []);
+      });
   }, []);
 
   useEffect(() => {

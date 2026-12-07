@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, useEffect, type ReactNode } from "react";
-import type { DumpSite } from "@/types";
+import { useState, type ReactNode } from "react";
+import type { DumpSite, Hotspot, MapFocus, PriorityItem } from "@/types";
 import { DUMPS, WARDS, RISK_GRID, WARD_ROUTES } from "@/lib/data";
 import { useFieldReports } from "@/lib/useFieldReports";
 import { useCleanupData } from "@/lib/useCleanupData";
@@ -18,10 +18,17 @@ import MLInfo from "@/components/MLInfo";
 import WasteClassifier from "@/components/WasteClassifier";
 import AIChat from "@/components/AIChat";
 import AlertsPanel from "@/components/AlertsPanel";
+import BriefingCard from "@/components/BriefingCard";
+import PriorityQueue from "@/components/PriorityQueue";
+import BudgetPlanner from "@/components/BudgetPlanner";
+import HotspotList from "@/components/HotspotList";
+import BackendStatus from "@/components/BackendStatus";
+import { useApi } from "@/lib/api";
+import { useTheme } from "@/lib/useTheme";
 
 const MapView = dynamic(() => import("@/components/MapView"), { ssr: false });
 
-type Tab = "overview" | "routes" | "cleanup" | "intel" | "ai" | "alerts";
+type Tab = "overview" | "command" | "routes" | "cleanup" | "intel" | "ai" | "alerts";
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   {
@@ -30,6 +37,14 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
         <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+      </svg>
+    ),
+  },
+  {
+    id: "command", label: "Command",
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" />
       </svg>
     ),
   },
@@ -84,17 +99,24 @@ export default function DashboardPage() {
   const [showRoutes, setShowRoutes] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [darkMode, setDarkMode] = useState<boolean>(() =>
-    typeof window !== "undefined" && localStorage.getItem("oc-theme") === "dark"
-  );
+  const [darkMode, toggleDarkMode] = useTheme();
   const [search, setSearch] = useState("");
+  const [showHotspots, setShowHotspots] = useState(true);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const hotspotsApi = useApi<{ hotspots: Hotspot[] }>("/api/hotspots/emerging", { top: 8 });
+  const hotspots = hotspotsApi.data?.hotspots ?? null;
+
+  function flyTo(lat: number, lon: number, zoom = 17) {
+    setFocus((f) => ({ lat, lon, zoom, seq: (f?.seq ?? 0) + 1 }));
+  }
+  function focusPriority(item: PriorityItem) {
+    const d = DUMPS.find((x) => x.id === item.dump_id);
+    if (d) setSelectedDump(d);
+    flyTo(item.lat, item.lon);
+  }
   const { reports: fieldReports, newCount } = useFieldReports();
   const { cleanedSites, communityPhotos, refresh: refreshCleanup } = useCleanupData();
 
-  // Persist dark mode to localStorage
-  useEffect(() => {
-    localStorage.setItem("oc-theme", darkMode ? "dark" : "light");
-  }, [darkMode]);
 
   const activeDumps = DUMPS.filter((d) => d.status === "Active");
   const totalWeight = activeDumps.reduce((s, d) => s + (d.estimated_weight_tonnes ?? 0), 0);
@@ -137,7 +159,7 @@ export default function DashboardPage() {
     >
       {/* ══ HEADER ══ */}
       <header
-        className="shrink-0 z-50 flex items-center gap-4 px-4"
+        className="shrink-0 z-50 flex items-center gap-4 px-4 header-accent"
         style={{
           height: "var(--header-h)",
           background: "var(--card)",
@@ -149,7 +171,7 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2.5 shrink-0">
           <div
             className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-            style={{ background: "linear-gradient(135deg, #1d4ed8 0%, #0891b2 100%)" }}
+            style={{ background: "var(--brand-grad)", boxShadow: "0 4px 12px rgba(8,145,178,0.35)" }}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="4" />
@@ -159,7 +181,7 @@ export default function DashboardPage() {
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span style={{ fontFamily: "var(--font-syne), Syne, sans-serif", fontSize: "15px", fontWeight: 800, letterSpacing: "-0.02em", color: "#1d4ed8" }}>
+              <span className="brand-text" style={{ fontFamily: "var(--font-syne), Syne, sans-serif", fontSize: "16px", fontWeight: 800, letterSpacing: "-0.02em" }}>
                 Orbit
               </span>
               <span style={{ fontFamily: "var(--font-syne), Syne, sans-serif", fontSize: "15px", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--tx)" }}>
@@ -179,10 +201,10 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="w-px h-8 shrink-0" style={{ background: "var(--border)" }} />
+        <div className="hidden xl:block w-px h-8 shrink-0" style={{ background: "var(--border)" }} />
 
         {/* Compact stats */}
-        <div className="flex items-center gap-4">
+        <div className="hidden xl:flex items-center gap-4">
           <CompactStat value={activeDumps.length} label="dumps" color={criticalDumps.length > 0 ? "#dc2626" : "var(--tx)"} />
           <CompactStat value={criticalDumps.length} label="critical" color="#ea580c" />
           <CompactStat value={`${totalWeight.toFixed(0)}T`} label="waste" />
@@ -199,7 +221,7 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2 shrink-0">
           {fieldReports.length > 0 && (
             <span
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9.5px] font-medium"
+              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9.5px] font-medium"
               style={{ background: "var(--purple-soft)", color: "#7c3aed" }}
             >
               <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "#7c3aed" }} />
@@ -207,17 +229,11 @@ export default function DashboardPage() {
             </span>
           )}
 
-          <span
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[9.5px] font-medium"
-            style={{ background: "var(--success-soft)", color: "#15803d" }}
-          >
-            <span className="w-1.5 h-1.5 rounded-full animate-pulse bg-green-500" />
-            ML Active
-          </span>
+          <BackendStatus />
 
           {/* Dark mode toggle */}
           <button
-            onClick={() => setDarkMode((v) => !v)}
+            onClick={toggleDarkMode}
             className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:brightness-95"
             title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
             style={{ background: "var(--card-raised)", border: "1px solid var(--border)", color: "var(--tx2)" }}
@@ -246,15 +262,29 @@ export default function DashboardPage() {
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Export
+            <span className="hidden lg:inline">Export</span>
           </button>
+
+          <Link
+            href="/report"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10.5px] font-medium transition-all hover:brightness-95"
+            title="Printable SWM Rules 2026 compliance report"
+            style={{ background: "var(--card-raised)", border: "1px solid var(--border)", color: "var(--tx2)" }}
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+              <line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" />
+            </svg>
+            <span className="hidden lg:inline">Report</span>
+          </Link>
 
           <Link
             href="/qr"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-all hover:brightness-105"
             style={{
-              background: "linear-gradient(135deg, #1d4ed8 0%, #0891b2 100%)",
+              background: "var(--brand-grad)",
               color: "white",
+              boxShadow: "0 2px 8px rgba(29,78,216,0.25)",
               fontSize: "10.5px",
             }}
           >
@@ -269,7 +299,7 @@ export default function DashboardPage() {
 
       {/* ══ TABS ══ */}
       <nav
-        className="shrink-0 flex items-end px-4 gap-0.5"
+        className="shrink-0 flex items-center px-3 gap-1 overflow-x-auto"
         style={{ background: "var(--card)", borderBottom: "1px solid var(--border)" }}
       >
         {TABS.map((tab) => {
@@ -278,23 +308,12 @@ export default function DashboardPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className="flex items-center gap-1.5"
-              style={{
-                padding: "9px 14px",
-                fontSize: "11.5px",
-                fontWeight: isActive ? 600 : 400,
-                color: isActive ? "#1d4ed8" : "var(--tx2)",
-                background: "none",
-                border: "none",
-                borderBottom: isActive ? "2px solid #1d4ed8" : "2px solid transparent",
-                marginBottom: "-1px",
-                cursor: "pointer",
-                transition: "color 0.15s, border-color 0.15s",
-                whiteSpace: "nowrap",
-              }}
+              className="tab-btn"
+              data-active={isActive}
             >
-              <span style={{ opacity: isActive ? 1 : 0.6 }}>{tab.icon}</span>
+              <span style={{ opacity: isActive ? 1 : 0.65 }}>{tab.icon}</span>
               {tab.label}
+              {tab.id === "command" && <span className="tab-new">NEW</span>}
               {tab.id === "alerts" && (
                 <span
                   className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold"
@@ -307,7 +326,7 @@ export default function DashboardPage() {
           );
         })}
         <div className="flex-1" />
-        <span style={{ fontSize: "9px", color: "var(--mu)", paddingBottom: "9px" }}>
+        <span style={{ fontSize: "9px", color: "var(--mu)" }}>
           13.059°N 77.630°E
         </span>
       </nav>
@@ -316,7 +335,7 @@ export default function DashboardPage() {
       <div className="flex flex-1 overflow-hidden">
 
         {/* ── MAP ── */}
-        <main className="relative flex-1 overflow-hidden">
+        <main className="relative flex-1 min-w-0 overflow-hidden">
           <MapView
             dumps={DUMPS}
             recyclers={[]}
@@ -330,6 +349,9 @@ export default function DashboardPage() {
             showRoutes={showRoutes}
             cleanedSites={cleanedSites}
             communityPhotos={communityPhotos}
+            hotspots={hotspots ?? []}
+            showHotspots={showHotspots}
+            focus={focus}
           />
 
           {/* Map controls */}
@@ -337,22 +359,24 @@ export default function DashboardPage() {
             <div
               className="flex items-center gap-3 px-3 py-2 rounded-lg"
               style={{
-                background: "rgba(255,255,255,0.96)",
+                background: "var(--glass)",
                 border: "1px solid var(--border)",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-                backdropFilter: "blur(8px)",
+                boxShadow: "var(--shadow-md)",
+                backdropFilter: "blur(10px)",
               }}
             >
               <MapToggle label="Risk Heatmap" active={showHeatmap} color="#dc2626" onClick={() => setShowHeatmap((v) => !v)} />
               <div className="w-px h-4" style={{ background: "var(--border)" }} />
               <MapToggle label="Zone Coverage" active={showRoutes} color="#1d4ed8" onClick={() => setShowRoutes((v) => !v)} />
+              <div className="w-px h-4" style={{ background: "var(--border)" }} />
+              <MapToggle label="Predicted Hotspots" active={showHotspots} color="#7c3aed" onClick={() => setShowHotspots((v) => !v)} />
             </div>
           </div>
 
           {/* New capture notification */}
           {newCount > 0 && (
             <div
-              className="absolute top-3 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-2 px-4 py-2 rounded-lg text-[11px] font-semibold text-white"
+              className="absolute top-14 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-2 px-4 py-2 rounded-lg text-[11px] font-semibold text-white"
               style={{ background: "#7c3aed", boxShadow: "0 4px 12px rgba(124,58,237,0.3)" }}
             >
               <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
@@ -361,14 +385,14 @@ export default function DashboardPage() {
           )}
 
           {/* Legend */}
-          {(showHeatmap || showRoutes) && (
+          {(showHeatmap || showRoutes || showHotspots) && (
             <div
               className="absolute bottom-4 right-3 z-[400] px-3 py-3 rounded-lg"
               style={{
-                background: "rgba(255,255,255,0.96)",
+                background: "var(--glass)",
                 border: "1px solid var(--border)",
-                boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-                backdropFilter: "blur(8px)",
+                boxShadow: "var(--shadow-md)",
+                backdropFilter: "blur(10px)",
               }}
             >
               {showHeatmap && (
@@ -395,9 +419,17 @@ export default function DashboardPage() {
                   </div>
                 </>
               )}
+              {showHotspots && hotspots && hotspots.length > 0 && (
+                <div className={showHeatmap ? "mt-2 pt-2" : ""} style={showHeatmap ? { borderTop: "1px solid var(--border)" } : undefined}>
+                  <div className="flex items-center gap-2">
+                    <div className="hotspot-pin hotspot-pin--legend"><span></span></div>
+                    <span style={{ fontSize: "10px", color: "var(--tx2)" }}>{hotspots.length} predicted hotspots</span>
+                  </div>
+                </div>
+              )}
               {showRoutes && (
                 <>
-                  {showHeatmap && <div className="mt-2 pt-2" style={{ borderTop: "1px solid var(--border)" }} />}
+                  {(showHeatmap || showHotspots) && <div className="mt-2 pt-2" style={{ borderTop: "1px solid var(--border)" }} />}
                   <div className="section-label mb-2 mt-1">Zones</div>
                   {WARD_ROUTES.zones.map((z) => (
                     <div key={z.zone_id} className="flex items-center gap-2 mb-1.5">
@@ -416,7 +448,7 @@ export default function DashboardPage() {
               <div
                 className="flex items-center gap-2 px-3 py-2 rounded-lg"
                 style={{
-                  background: "rgba(255,255,255,0.96)",
+                  background: "var(--glass)",
                   border: "1px solid rgba(124,58,237,0.2)",
                   boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
                 }}
@@ -540,6 +572,24 @@ export default function DashboardPage() {
 
                   <DumpList dumps={filteredDumps} onSelect={setSelectedDump} />
                   <WardLeaderboard wards={WARDS} />
+                </div>
+              )}
+
+              {/* COMMAND — decision intelligence */}
+              {activeTab === "command" && (
+                <div className="sidebar-section">
+                  <BriefingCard />
+                  <PriorityQueue onFocus={focusPriority} />
+                  <BudgetPlanner onFocus={(lat, lon) => flyTo(lat, lon)} />
+                  <HotspotList
+                    hotspots={hotspots}
+                    error={hotspotsApi.error}
+                    loading={hotspotsApi.loading}
+                    onRetry={hotspotsApi.reload}
+                    onFocus={(h) => { setShowHotspots(true); flyTo(h.lat, h.lon, 17); }}
+                    showOnMap={showHotspots}
+                    onToggleMap={() => setShowHotspots((v) => !v)}
+                  />
                 </div>
               )}
 
